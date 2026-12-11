@@ -1,0 +1,103 @@
+# Builds the GPU plugins on Linux and Windows and compares all GPU operations with ImageJ.
+# GitHub's runners have no GPU: OpenCL runs on the CPU with POCL (the same kernels, the same
+# OpenCL API). This checks the code and the results on each system, not the GPU drivers.
+
+name: Compare with ImageJ
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash -el {0}   # a login shell: the conda environment (Windows) is active
+
+    steps:
+      - name: Checkout the GPU plugins
+        uses: actions/checkout@v4
+        with:
+          path: swtimagej-gpu
+
+      - name: Checkout SWTImageJ
+        uses: actions/checkout@v4
+        with:
+          repository: eclipse-swtimagej/SWTImageJ
+          ref: develop
+          path: SWTImageJ
+
+      - name: Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Cache the Maven and p2 downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: m2-${{ runner.os }}-${{ hashFiles('SWTImageJ/**/pom.xml', 'SWTImageJ/**/*.target', 'swtimagej-gpu/**/pom.xml') }}
+          restore-keys: m2-${{ runner.os }}-
+
+      - name: OpenCL on the CPU (Linux, POCL) and GTK for SWT
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pocl-opencl-icd ocl-icd-libopencl1 clinfo xvfb
+          sudo apt-get install -y libgtk-3-0t64 || sudo apt-get install -y libgtk-3-0
+          clinfo -l
+
+      - name: Conda (Windows)
+        if: runner.os == 'Windows'
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: opencl
+
+      - name: OpenCL on the CPU (Windows, POCL from conda-forge)
+        if: runner.os == 'Windows'
+        run: |
+          conda install -y -c conda-forge pocl khronos-opencl-icd-loader
+          echo "OpenCL DLLs:"; find "$CONDA_PREFIX" -iname "*opencl*.dll" -o -iname "*pocl*.dll"
+          # The ICD loader (OpenCL.dll) finds POCL through OCL_ICD_FILENAMES
+          ICD=$(find "$CONDA_PREFIX" -iname "pocl.dll" | head -1)
+          [ -n "$ICD" ] || ICD=$(find "$CONDA_PREFIX" -iname "*pocl*.dll" | head -1)
+          echo "POCL: $ICD"
+          echo "OCL_ICD_FILENAMES=$(cygpath -w "$ICD")" >> "$GITHUB_ENV"
+
+      - name: Build SWTImageJ (also downloads the bundles it needs at runtime)
+        working-directory: SWTImageJ
+        run: mvn --batch-mode --no-transfer-progress verify -DskipTests
+
+      - name: Build the GPU plugins against it
+        working-directory: swtimagej-gpu/swtimagej-gpu
+        run: |
+          JAR=$(ls ../../SWTImageJ/org.eclipse.swt.imagej/target/org.eclipse.swt.imagej-*.jar | grep -v sources | head -1)
+          echo "SWTImageJ: $JAR"
+          mkdir -p lib && cp "$JAR" lib/org.eclipse.swt.imagej.jar
+          mvn --batch-mode --no-transfer-progress package
+
+      - name: Compare with ImageJ
+        working-directory: swtimagej-gpu/swtimagej-gpu
+        run: |
+          BUNDLES="$HOME/.m2/repository/p2/osgi/bundle"
+          if [ "$RUNNER_OS" = "Windows" ]; then BUNDLES=$(cygpath -w "$BUNDLES"); fi
+          RUN="java --enable-native-access=ALL-UNNAMED -cp target/test-classes ijgpu.ImageJLauncher target/classes target/test-classes lib/org.eclipse.swt.imagej.jar $BUNDLES"
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a $RUN; else $RUN; fi
+
+      - name: GPU_Plugins.jar
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPU_Plugins
+          path: swtimagej-gpu/swtimagej-gpu/target/GPU_Plugins.jar
