@@ -171,8 +171,12 @@ More details (all commands, tests, speed): [swtimagej-gpu/README.md](swtimagej-g
 
 ### Installation
 
-Copy `GPU_Plugins.jar` into the plugins folder of SWTImageJ (or ImageJ) and restart it
-(menu Plugins > GPU).
+Download `GPU_Plugins.jar` from the [Releases](https://github.com/Bio7/swtimagej-gpu/releases),
+copy it into the plugins folder of SWTImageJ (or ImageJ) and restart it (menu Plugins > GPU).
+
+A release is made by pushing a tag of the version in `swtimagej-gpu/pom.xml`
+(`git tag v1.0.0 && git push origin v1.0.0`): the jar is built, all operations are compared with
+ImageJ on Linux and Windows, then the release with the jar is published.
 
 * **Source code (Maven/Eclipse project) and documentation:** [swtimagej-gpu/](swtimagej-gpu/README.md)
 * **Build:** [BUILDING.md](swtimagej-gpu/BUILDING.md)

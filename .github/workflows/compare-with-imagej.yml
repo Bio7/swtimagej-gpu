@@ -139,3 +139,44 @@ jobs:
         with:
           name: GPU_Plugins
           path: swtimagej-gpu/swtimagej-gpu/target/GPU_Plugins.jar
+
+  # A tag v<version> (the version of pom.xml, e.g. v1.0.0): after both jobs passed, a GitHub
+  # Release with GPU_Plugins.jar (built and tested on Linux). git tag v1.0.0 && git push origin v1.0.0
+  release:
+    needs: compare
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: The tag matches the version of pom.xml
+        run: |
+          VERSION=$(sed -n 's|^\t<version>\(.*\)</version>|\1|p' swtimagej-gpu/pom.xml | head -1)
+          echo "pom.xml: $VERSION, tag: $GITHUB_REF_NAME"
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not v$VERSION (the version of pom.xml, also in the manifest of the jar)"
+            exit 1
+          fi
+
+      - name: GPU_Plugins.jar of the Linux job
+        uses: actions/download-artifact@v4
+        with:
+          name: GPU_Plugins
+          path: dist
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          **Installation:** copy `GPU_Plugins.jar` into the `plugins` folder of SWTImageJ (or ImageJ 1,
+          started with Java 22 or later) and restart it: menu Plugins > GPU. Metal on macOS, OpenCL
+          elsewhere (the driver of the graphics card).
+
+          Tested before the release: all operations compared with ImageJ on Linux and Windows (OpenCL on the CPU).
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/GPU_Plugins.jar --repo "$GITHUB_REPOSITORY" \
+            --title "SWTImageJ GPU Plugins $GITHUB_REF_NAME" --notes-file notes.md --generate-notes --verify-tag
