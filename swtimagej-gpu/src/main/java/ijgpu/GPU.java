@@ -567,18 +567,29 @@ public class GPU {
 			    out[y * width + x] = r;
 			}
 
+			/* The voxels of the ellipsoid ker around x, y, z which are in the stack: the loop bounds are
+			   clipped to the stack and the index of ker computed (simple loops: some OpenCL compilers,
+			   e.g. POCL, crashed on loops with two counters and bounds checks in the body) */
+			#define ELLIPSOID_LOOP(BODY) { \
+			    int x0 = max(x - vx, 0), x1 = min(x + vx, width - 1); \
+			    int y0 = max(y - vy, 0), y1 = min(y + vy, height - 1); \
+			    int z0 = max(z - vz, 0), z1 = min(z + vz, depth - 1); \
+			    int kw = 2 * vx + 1, kh = 2 * vy + 1; \
+			    for (int kz = z0; kz <= z1; kz++) \
+			        for (int ky = y0; ky <= y1; ky++) { \
+			            int row = ((kz - z + vz) * kh + (ky - y + vy)) * kw - (x - vx); \
+			            for (int kx = x0; kx <= x1; kx++) \
+			                if (ker[row + kx]) { BODY } \
+			        } }
+
 			/* The k-th smallest value (from 0) in the ellipsoid around x, y, z (voxels in the stack only) */
 			float ellipsoidKth(__global const float *in, int width, int height, int depth, int zStart, __global const int *ker,
 			        int vx, int vy, int vz, int x, int y, int z, int k) {
 			    uint lo = 0u, hi = 0xFFFFFFFFu;
 			    while (lo < hi) {
 			        uint mid = lo + (hi - lo) / 2u;
-			        int count = 0, c = 0;
-			        for (int kz = z - vz; kz <= z + vz; kz++)
-			            for (int ky = y - vy; ky <= y + vy; ky++)
-			                for (int kx = x - vx; kx <= x + vx; kx++, c++)
-			                    if (ker[c] && kx >= 0 && ky >= 0 && kz >= 0 && kx < width && ky < height && kz < depth)
-			                        count += orderedKey(VOXELZ(kx, ky, kz)) <= mid;
+			        int count = 0;
+			        ELLIPSOID_LOOP(count += orderedKey(VOXELZ(kx, ky, kz)) <= mid;)
 			        if (count > k) hi = mid; else lo = mid + 1u;
 			    }
 			    return keyValue(lo);
@@ -590,28 +601,21 @@ public class GPU {
 			        int zStart, __global const int *ker, int vx, int vy, int vz, int type) {
 			    int x = get_global_id(0), y = get_global_id(1), z = get_global_id(2);
 			    float sum = 0.0f, mn = INFINITY, mx = -INFINITY;
-			    int n = 0, c = 0;
-			    for (int kz = z - vz; kz <= z + vz; kz++)
-			        for (int ky = y - vy; ky <= y + vy; ky++)
-			            for (int kx = x - vx; kx <= x + vx; kx++, c++)
-			                if (ker[c] && kx >= 0 && ky >= 0 && kz >= 0 && kx < width && ky < height && kz < depth) {
-			                    float v = VOXELZ(kx, ky, kz);
-			                    sum += v;
-			                    mn = fmin(mn, v);
-			                    mx = fmax(mx, v);
-			                    n++;
-			                }
+			    int n = 0;
+			    ELLIPSOID_LOOP(
+			        float v = VOXELZ(kx, ky, kz);
+			        sum += v;
+			        mn = fmin(mn, v);
+			        mx = fmax(mx, v);
+			        n++;
+			    )
 			    float r = type == 0 ? sum / n : type == 1 ? mn : mx;
 			    if (type == 3) {
 			        float mean = sum / n, squares = 0.0f;
-			        c = 0;
-			        for (int kz = z - vz; kz <= z + vz; kz++)
-			            for (int ky = y - vy; ky <= y + vy; ky++)
-			                for (int kx = x - vx; kx <= x + vx; kx++, c++)
-			                    if (ker[c] && kx >= 0 && ky >= 0 && kz >= 0 && kx < width && ky < height && kz < depth) {
-			                        float d = VOXELZ(kx, ky, kz) - mean;
-			                        squares += d * d;
-			                    }
+			        ELLIPSOID_LOOP(
+			            float d = VOXELZ(kx, ky, kz) - mean;
+			            squares += d * d;
+			        )
 			        r = n > 1 ? squares / (n - 1) : 0.0f;
 			    } else if (type == 4) {
 			        r = ellipsoidKth(in, width, height, depth, zStart, ker, vx, vy, vz, x, y, z, n / 2);

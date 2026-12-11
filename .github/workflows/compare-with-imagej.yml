@@ -72,14 +72,19 @@ jobs:
           conda list | grep -i -E "^(pocl|khronos|llvm|libllvm)" || true
           BIN="$CONDA_PREFIX/Library/bin"
           echo "OpenCL DLLs:"; find "$CONDA_PREFIX" -iname "*opencl*.dll" -o -iname "*pocl*.dll"
-          # The ICD loader of conda (not an OpenCL.dll of Windows) finds POCL through OCL_ICD_FILENAMES
+          # The ICD loader of Windows/conda found no platform with OCL_ICD_FILENAMES: the plugin loads
+          # pocl.dll directly (POCL exports the OpenCL functions itself)
           ICD=$(find "$BIN" -maxdepth 1 -iname "pocl.dll" | head -1)
           [ -n "$ICD" ] || ICD=$(find "$CONDA_PREFIX" -iname "*pocl*.dll" | head -1)
           LOADER=$(find "$BIN" -maxdepth 1 -iname "OpenCL.dll" | head -1)
           echo "POCL: $ICD"; echo "ICD loader: $LOADER"
           if [ -z "$ICD" ] || [ -z "$LOADER" ]; then echo "::error::POCL or the OpenCL ICD loader is missing"; exit 1; fi
           echo "OCL_ICD_FILENAMES=$(cygpath -w "$ICD")" >> "$GITHUB_ENV"
-          echo "IJGPU_OPENCL=-Dijgpu.opencl.library=$(cygpath -w "$LOADER")" >> "$GITHUB_ENV"
+          echo "IJGPU_OPENCL=-Dijgpu.opencl.library=$(cygpath -w "$ICD")" >> "$GITHUB_ENV"
+          # Does pocl.dll load (all its DLLs found)? Lists the DLLs it needs and which are missing
+          objdump -p "$ICD" 2>/dev/null | grep "DLL Name" | sort -u | while read -r _ _ dll; do
+            if [ -f "$BIN/$dll" ] || [ -f "/c/Windows/System32/$dll" ]; then echo "  $dll"; else echo "  $dll (not in Library/bin or System32)"; fi
+          done || true
 
       - name: OpenCL on the CPU (Linux, POCL from conda-forge)
         if: runner.os == 'Linux'
