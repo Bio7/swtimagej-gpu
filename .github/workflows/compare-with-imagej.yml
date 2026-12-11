@@ -1,6 +1,9 @@
 # Builds the GPU plugins on Linux and Windows and compares all GPU operations with ImageJ.
 # GitHub's runners have no GPU: OpenCL runs on the CPU with POCL (the same kernels, the same
 # OpenCL API). This checks the code and the results on each system, not the GPU drivers.
+# POCL comes from conda-forge on both systems: the POCL package of Ubuntu crashes in LLVM
+# ("Instruction Combining did not reach a fixpoint", POCL issue 1608) on some kernels.
+# -Dijgpu.trace=true prints each kernel before its first run (shows the kernel of a crash).
 
 name: Compare with ImageJ
 
@@ -49,16 +52,14 @@ jobs:
           key: m2-${{ runner.os }}-${{ hashFiles('SWTImageJ/**/pom.xml', 'SWTImageJ/**/*.target', 'swtimagej-gpu/**/pom.xml') }}
           restore-keys: m2-${{ runner.os }}-
 
-      - name: OpenCL on the CPU (Linux, POCL) and GTK for SWT
+      - name: GTK for SWT and a virtual display (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pocl-opencl-icd ocl-icd-libopencl1 clinfo xvfb
+          sudo apt-get install -y xvfb
           sudo apt-get install -y libgtk-3-0t64 || sudo apt-get install -y libgtk-3-0
-          clinfo -l
 
-      - name: Conda (Windows)
-        if: runner.os == 'Windows'
+      - name: Conda
         uses: conda-incubator/setup-miniconda@v3
         with:
           miniforge-version: latest
@@ -68,12 +69,33 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           conda install -y -c conda-forge pocl khronos-opencl-icd-loader
+          conda list | grep -i -E "^(pocl|khronos|llvm|libllvm)" || true
+          BIN="$CONDA_PREFIX/Library/bin"
           echo "OpenCL DLLs:"; find "$CONDA_PREFIX" -iname "*opencl*.dll" -o -iname "*pocl*.dll"
-          # The ICD loader (OpenCL.dll) finds POCL through OCL_ICD_FILENAMES
-          ICD=$(find "$CONDA_PREFIX" -iname "pocl.dll" | head -1)
+          # The ICD loader of conda (not an OpenCL.dll of Windows) finds POCL through OCL_ICD_FILENAMES
+          ICD=$(find "$BIN" -maxdepth 1 -iname "pocl.dll" | head -1)
           [ -n "$ICD" ] || ICD=$(find "$CONDA_PREFIX" -iname "*pocl*.dll" | head -1)
-          echo "POCL: $ICD"
+          LOADER=$(find "$BIN" -maxdepth 1 -iname "OpenCL.dll" | head -1)
+          echo "POCL: $ICD"; echo "ICD loader: $LOADER"
+          if [ -z "$ICD" ] || [ -z "$LOADER" ]; then echo "::error::POCL or the OpenCL ICD loader is missing"; exit 1; fi
           echo "OCL_ICD_FILENAMES=$(cygpath -w "$ICD")" >> "$GITHUB_ENV"
+          echo "IJGPU_OPENCL=-Dijgpu.opencl.library=$(cygpath -w "$LOADER")" >> "$GITHUB_ENV"
+
+      - name: OpenCL on the CPU (Linux, POCL from conda-forge)
+        if: runner.os == 'Linux'
+        run: |
+          conda install -y -c conda-forge pocl ocl-icd
+          conda list | grep -i -E "^(pocl|ocl-icd|llvm|libllvm)" || true
+          # The plugin loads this ICD loader (not one of the system); it finds POCL through OCL_ICD_FILENAMES
+          ICD=$(ls "$CONDA_PREFIX"/lib/libpocl.so* | head -1)
+          echo "POCL: $ICD"
+          echo "OCL_ICD_FILENAMES=$ICD" >> "$GITHUB_ENV"
+          echo "IJGPU_OPENCL=-Dijgpu.opencl.library=$CONDA_PREFIX/lib/libOpenCL.so.1" >> "$GITHUB_ENV"
+
+      - name: OpenCL platforms
+        run: |
+          conda install -y -c conda-forge clinfo || echo "(no clinfo)"
+          clinfo -l || echo "::warning::clinfo found no OpenCL platform"
 
       - name: Build SWTImageJ (also downloads the bundles it needs at runtime)
         working-directory: SWTImageJ
@@ -92,7 +114,8 @@ jobs:
         run: |
           BUNDLES="$HOME/.m2/repository/p2/osgi/bundle"
           if [ "$RUNNER_OS" = "Windows" ]; then BUNDLES=$(cygpath -w "$BUNDLES"); fi
-          RUN="java --enable-native-access=ALL-UNNAMED -cp target/test-classes ijgpu.ImageJLauncher target/classes target/test-classes lib/org.eclipse.swt.imagej.jar $BUNDLES"
+          echo "OpenCL: ${IJGPU_OPENCL:-the library of the system}, POCL: $OCL_ICD_FILENAMES"
+          RUN="java --enable-native-access=ALL-UNNAMED -Dijgpu.trace=true $IJGPU_OPENCL -cp target/test-classes ijgpu.ImageJLauncher target/classes target/test-classes lib/org.eclipse.swt.imagej.jar $BUNDLES"
           if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a $RUN; else $RUN; fi
 
       - name: GPU_Plugins.jar

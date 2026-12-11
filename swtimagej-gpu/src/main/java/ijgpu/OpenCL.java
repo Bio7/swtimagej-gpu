@@ -95,7 +95,14 @@ final class OpenCL {
 		return LINKER.downcallHandle(address, FunctionDescriptor.of(result, arguments));
 	}
 
+	/*
+	 * The OpenCL library: -Dijgpu.opencl.library=<path> (e.g. an OpenCL of conda), else the ICD
+	 * loader of the system.
+	 */
 	private static String libraryName() {
+		String library = System.getProperty("ijgpu.opencl.library");
+		if(library != null && !library.isBlank())
+			return library;
 		String os = System.getProperty("os.name").toLowerCase();
 		if(os.contains("mac"))
 			return "/System/Library/Frameworks/OpenCL.framework/OpenCL";

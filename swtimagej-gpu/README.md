@@ -51,6 +51,11 @@ integrated one, then more memory and compute units. Plugins > GPU > GPU Device c
 device (saved in the preferences as `ijgpu.device`, used after a restart; also the Java property
 `-Dijgpu.device=NVIDIA`, a part of the name).
 
+Two more Java properties: `-Dijgpu.opencl.library=/path/to/libOpenCL.so.1` loads this OpenCL
+library instead of the one of the system (e.g. an OpenCL installed with conda), and
+`-Dijgpu.trace=true` prints the name of each kernel before its first run to the error output
+(shows which kernel a crashing driver compiled).
+
 Limits of the device are respected:
 
 * **The size of a buffer.** Many GPUs allow only a part of their memory (often a quarter) in one

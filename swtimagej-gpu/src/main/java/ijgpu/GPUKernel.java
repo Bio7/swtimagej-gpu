@@ -29,6 +29,13 @@ public class GPUKernel {
 	private final GPU gpu;
 	private final Object kernel; // the kernel of the backend (OpenCL or Metal)
 	private final String name;
+	private boolean ran; // for the trace: the first run of this kernel
+
+	/*
+	 * -Dijgpu.trace=true: prints the name of each kernel to System.err before its first run (an
+	 * OpenCL driver may compile a kernel only then): shows which kernel a crashing driver compiled.
+	 */
+	private static final boolean TRACE = Boolean.getBoolean("ijgpu.trace");
 
 	GPUKernel(GPU gpu, Object kernel, String name) {
 
@@ -80,6 +87,11 @@ public class GPUKernel {
 			values[i] = args[i] instanceof GPUBuffer b ? buffer(i, b) : args[i];
 		}
 		synchronized(gpu) {
+			if(TRACE && !ran) {
+				ran = true;
+				System.err.println("ijgpu.trace: first run of kernel " + name + " " + java.util.Arrays.toString(range));
+				System.err.flush();
+			}
 			gpu.backend.run(kernel, name, offset, range, values);
 		}
 	}
