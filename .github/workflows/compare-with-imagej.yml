@@ -4,6 +4,8 @@
 # POCL comes from conda-forge on both systems: the POCL package of Ubuntu crashes in LLVM
 # ("Instruction Combining did not reach a fixpoint", POCL issue 1608) on some kernels.
 # -Dijgpu.trace=true prints each kernel before its first run (shows the kernel of a crash).
+# POCL's LLVM replaces the signal handlers of the JVM (which uses SIGSEGV/SIGBUS itself): Java
+# then crashed at random places. libjsig of the JDK chains the handlers (LD_PRELOAD, Linux).
 
 name: Compare with ImageJ
 
@@ -81,10 +83,15 @@ jobs:
           if [ -z "$ICD" ] || [ -z "$LOADER" ]; then echo "::error::POCL or the OpenCL ICD loader is missing"; exit 1; fi
           echo "OCL_ICD_FILENAMES=$(cygpath -w "$ICD")" >> "$GITHUB_ENV"
           echo "IJGPU_OPENCL=-Dijgpu.opencl.library=$(cygpath -w "$ICD")" >> "$GITHUB_ENV"
-          # Does pocl.dll load (all its DLLs found)? Lists the DLLs it needs and which are missing
-          objdump -p "$ICD" 2>/dev/null | grep "DLL Name" | sort -u | while read -r _ _ dll; do
-            if [ -f "$BIN/$dll" ] || [ -f "/c/Windows/System32/$dll" ]; then echo "  $dll"; else echo "  $dll (not in Library/bin or System32)"; fi
-          done || true
+          # Does pocl.dll load (all its DLLs found)? ldd of Git Bash lists them ("not found": missing)
+          echo "DLLs of pocl.dll:"
+          if command -v ldd >/dev/null; then ldd "$ICD" || echo "(ldd failed)"; else echo "(no ldd)"; fi
+          echo "DLLs pocl.dll imports directly:"
+          if command -v objdump >/dev/null; then
+            objdump -p "$ICD" | grep "DLL Name" | sort -u | while read -r _ _ dll; do
+              if [ -f "$BIN/$dll" ] || [ -f "/c/Windows/System32/$dll" ]; then echo "  $dll"; else echo "  $dll   <-- MISSING (not in Library/bin or System32)"; fi
+            done
+          else echo "(no objdump)"; fi
 
       - name: OpenCL on the CPU (Linux, POCL from conda-forge)
         if: runner.os == 'Linux'
@@ -121,7 +128,7 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then BUNDLES=$(cygpath -w "$BUNDLES"); fi
           echo "OpenCL: ${IJGPU_OPENCL:-the library of the system}, POCL: $OCL_ICD_FILENAMES"
           RUN="java --enable-native-access=ALL-UNNAMED -Dijgpu.trace=true $IJGPU_OPENCL -cp target/test-classes ijgpu.ImageJLauncher target/classes target/test-classes lib/org.eclipse.swt.imagej.jar $BUNDLES"
-          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a $RUN; else $RUN; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a env LD_PRELOAD="$JAVA_HOME/lib/libjsig.so" $RUN; else $RUN; fi
 
       - name: GPU_Plugins.jar
         if: runner.os == 'Linux'

@@ -56,6 +56,11 @@ library instead of the one of the system (e.g. an OpenCL installed with conda), 
 `-Dijgpu.trace=true` prints the name of each kernel before its first run to the error output
 (shows which kernel a crashing driver compiled).
 
+OpenCL on the CPU with POCL: POCL's LLVM replaces the signal handlers of the JVM, and Java may
+then crash at random places. Start Java with the signal chaining library of the JDK:
+`LD_PRELOAD=$JAVA_HOME/lib/libjsig.so` (Linux) or
+`DYLD_INSERT_LIBRARIES=$JAVA_HOME/lib/libjsig.dylib` (macOS).
+
 Limits of the device are respected:
 
 * **The size of a buffer.** Many GPUs allow only a part of their memory (often a quarter) in one

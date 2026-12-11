@@ -76,8 +76,12 @@ final class OpenCL {
 		try {
 			return SymbolLookup.libraryLookup(libraryName(), Arena.global());
 		} catch(RuntimeException e) {
-			problem = "The OpenCL library " + libraryName() + " was not found: install the driver of the graphics card"
-					+ " (Linux: the package ocl-icd-libopencl1 and the OpenCL driver of the GPU)";
+			if(System.getProperty("ijgpu.opencl.library") != null)
+				problem = "The OpenCL library " + libraryName() + " (-Dijgpu.opencl.library) could not be loaded: missing, or a"
+						+ " library it needs is missing (" + e.getMessage() + ")";
+			else
+				problem = "The OpenCL library " + libraryName() + " was not found: install the driver of the graphics card"
+						+ " (Linux: the package ocl-icd-libopencl1 and the OpenCL driver of the GPU)";
 			return null;
 		}
 	}

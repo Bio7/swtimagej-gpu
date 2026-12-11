@@ -29,8 +29,10 @@ final class Fourier {
 			/* One pass of the radix-2 Stockham FFT: sub-transforms of size p to 2p; tw[j] = exp(-2 pi i j / n) */
 			__kernel void fftPass(__global const float2 *in, __global float2 *out, int n, int p, int rows,
 			        __global const float2 *tw, int inverse) {
-			    int i = rows ? get_global_id(0) : get_global_id(1);
-			    int line = rows ? get_global_id(1) : get_global_id(0);
+			    /* Both ids first, then chosen (POCL wrote nothing with get_global_id in a conditional) */
+			    int g0 = get_global_id(0), g1 = get_global_id(1);
+			    int i = rows ? g0 : g1;
+			    int line = rows ? g1 : g0;
 			    int m = n / 2, k = i & (p - 1);
 			    float2 u0 = in[AT(i)], u1 = in[AT(i + m)];
 			    float2 w = tw[k * (m / p)];
