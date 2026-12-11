@@ -70,9 +70,12 @@ jobs:
       - name: OpenCL on the CPU (Windows, POCL from conda-forge)
         if: runner.os == 'Windows'
         run: |
-          conda install -y -c conda-forge pocl khronos-opencl-icd-loader
-          conda list | grep -i -E "^(pocl|khronos|llvm|libllvm)" || true
+          # zstd: pocl.dll needs zstd.dll, but the POCL package of conda-forge doesn't depend on it
+          conda install -y -c conda-forge pocl khronos-opencl-icd-loader zstd
+          conda list | grep -i -E "^(pocl|khronos|llvm|libllvm|zstd|libzstd)" || true
           BIN="$CONDA_PREFIX/Library/bin"
+          if [ ! -f "$BIN/zstd.dll" ] && [ -f "$BIN/libzstd.dll" ]; then cp "$BIN/libzstd.dll" "$BIN/zstd.dll"; fi
+          if [ ! -f "$BIN/zstd.dll" ]; then echo "::error::zstd.dll (needed by pocl.dll) is missing"; ls "$BIN" | grep -i zstd || true; exit 1; fi
           echo "OpenCL DLLs:"; find "$CONDA_PREFIX" -iname "*opencl*.dll" -o -iname "*pocl*.dll"
           # The ICD loader of Windows/conda found no platform with OCL_ICD_FILENAMES: the plugin loads
           # pocl.dll directly (POCL exports the OpenCL functions itself)
