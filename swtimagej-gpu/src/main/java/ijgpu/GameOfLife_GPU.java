@@ -19,11 +19,12 @@ import ij.ImagePlus;
 import ij.gui.ImageCanvas;
 import ij.plugin.PlugIn;
 import ij.process.ByteProcessor;
-import java.util.Random;
+import java.util.SplittableRandom;
+import java.util.stream.IntStream;
 
 public class GameOfLife_GPU implements PlugIn {
 
-    int WIDTH = 46000, HEIGHT = 46000, n = 10000; // the grid and the number of generations
+    int WIDTH = 10000, HEIGHT = 10000, n = 10000; // the grid and the number of generations
     double DENSITY = 0.3;                          // the part of the living cells at the start
 
     /* One call for each cell (x, y): 0 dead, 255 alive (white) */
@@ -50,8 +51,7 @@ public class GameOfLife_GPU implements PlugIn {
         /* A random start in an 8-bit image */
         ByteProcessor ip = new ByteProcessor(WIDTH, HEIGHT);
         byte[] pixels = (byte[]) ip.getPixels();
-        Random random = new Random();
-        for (int i = 0; i < pixels.length; i++) pixels[i] = random.nextDouble() < DENSITY ? (byte) 255 : 0;
+        fillRandom(pixels, WIDTH, HEIGHT, DENSITY);
         ImagePlus imp = new ImagePlus("Game of Life (GPU) " + WIDTH + " x " + HEIGHT, ip);
 
         /* The viewport of SWTImageJ: only the visible region is drawn (a preference: restored at
@@ -98,5 +98,22 @@ public class GameOfLife_GPU implements PlugIn {
         } catch (ReflectiveOperationException e) {
             return Double.NaN;
         }
+    }
+
+    /** Living cells with the given density, the rows in parallel (one random generator per row). */
+    static void fillRandom(byte[] pixels, int width, int height, double density) {
+        long seed = new SplittableRandom().nextLong();
+        IntStream.range(0, height).parallel().forEach(y -> {
+            SplittableRandom random = new SplittableRandom(mix(seed + y * 0x9E3779B97F4A7C15L));
+            int offset = y * width;
+            for (int x = 0; x < width; x++) pixels[offset + x] = random.nextDouble() < density ? (byte) 255 : 0;
+        });
+    }
+
+    /** SplitMix64 finalizer: spreads the row seeds over the whole range. */
+    static long mix(long z) {
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
     }
 }
