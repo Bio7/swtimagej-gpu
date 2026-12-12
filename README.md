@@ -167,6 +167,10 @@ gpu.read(pixels, fp);                                      // waits for the GPU
 pixels.close();
 ```
 
+**Simulations** (Game of Life, other cellular automata, diffusion, reaction-diffusion, random
+numbers in kernels): a step-by-step guide with a complete plugin in
+[docs/simulations.md](docs/simulations.md).
+
 More details (all commands, tests, speed): [swtimagej-gpu/README.md](swtimagej-gpu/README.md).
 
 ### Installation

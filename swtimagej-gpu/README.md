@@ -85,7 +85,7 @@ records them, e.g. `run("GPU Median...", "radius=3");`.
 | Noise | Despeckle, Remove Outliers | Process > Noise |
 | Morphology | Open, Close, Top Hat (gray level, circular kernels) | Process > Filters |
 | Background | Subtract Background: rolling ball and sliding paraboloid, all options (light background, separate colors, create background, disable smoothing); the same results as ImageJ | Process > Subtract Background |
-| | Median Polish: subtracts the median of each column, then the local median of each row (segments, linear between them), noisy columns scaled down; e.g. stripes and drifts in GC-IMS data. Macro: `run("GPU Median Polish...", "segments=12 equalize")` | Preprocess_Adaptive (OpenChrom) |
+| | Median Polish: subtracts the median of each column, then the local median of each row (segments, linear between them), noisy columns scaled down; e.g. stripes and drifts in GC-IMS data. Macro: `run("GPU Median Polish...", "segments=12 equalize")` | – |
 | Math | Add, Subtract, Multiply, Divide, Min, Max, Gamma, Log, Exp, Square, Square Root, Abs, Reciprocal, Invert, Formula | Process > Math (the rules of each type, e.g. 8-bit log scaled to 0 - 255) |
 | Analysis | Find Maxima: all outputs (single points, maxima within tolerance, segmented, point selection, list, count), strict, exclude edge maxima, light background, above lower threshold; the same maxima in the same order as ImageJ. Segmented: the watershed of ImageJ | Process > Find Maxima |
 | FFT | Bandpass Filter: all options (stripes, autoscale, saturate, display filter, stacks) | Process > FFT > Bandpass Filter |
@@ -156,6 +156,9 @@ gamma.run2D(fp.getWidth(), fp.getHeight(), pixels, fp.getWidth(), 0.5f);
 gpu.read(pixels, fp);                                        // waits for the GPU
 pixels.close();
 ```
+
+How to write a simulation such as the Game of Life (a complete plugin, other rules, diffusion,
+reaction-diffusion, random numbers): [docs/simulations.md](../docs/simulations.md).
 
 Kernel arguments: `GPUBuffer` (a pointer), `Integer`, `Float`, `Double` (passed as `float`: many
 GPUs have no `double`), `Long`, `Short`, `Byte`, `Boolean` (an `int`). The buffers of images
@@ -231,7 +234,6 @@ Metal and OpenCL on the same GPU (Apple M1 Max, 4096 x 4096 float, with the copi
 | Maximum, radius 4 | 25 ms | 20 ms |
 | Formula (`map`) | 13 ms | 13 ms |
 | A short kernel run (1024 elements) | 6 µs | 8 µs |
-| Preprocess_GPU.ijm of OpenChrom (GC-IMS 1500 x 1200) | 289 ms | 316 ms |
 
 Large neighborhoods (median, rank filters, large kernels, 3D filters) and functions such as
 gamma, log and exp of 32-bit images (gamma: 350 ms in ImageJ, 16 ms on the GPU) gain most.
