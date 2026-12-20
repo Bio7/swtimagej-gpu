@@ -121,6 +121,29 @@ public class CompareWithImageJ {
     System.out.println("Find Maxima: "+cases+" cases ("+points+" maxima), "+wrong+" different");
   }
 
+  static int mirror(int i, int n){ int u=Math.floorMod(i,2*n); return u<n?u:2*n-1-u; }
+  /* The definition in Deconvolution.java: the padded periodic volume, all sums in double */
+  static ImageStack deconvolveRef(ImageStack st, int[][] vol, ImageStack ps, int[] c, int iterations, double lam, double bg){
+    int w=st.getWidth(),h=st.getHeight(),d=vol[0].length,pw=ps.getWidth(),ph=ps.getHeight(),pd=ps.size();
+    int nx=Deconvolution.length(w+2*pw),ny=Deconvolution.length(h+2*ph),nz=pd==1?Deconvolution.length(d):Deconvolution.length(d+2*pd),ox=(nx-w)/2,oy=(ny-h)/2,oz=(nz-d)/2;
+    double sum=0; double[] p=new double[pw*ph*pd]; for(int i=0;i<p.length;i++) sum+=p[i]=ps.getProcessor(i/(pw*ph)+1).getf(i%(pw*ph)); for(int i=0;i<p.length;i++) p[i]/=sum;
+    ImageStack out=new ImageStack(w,h); for(int z=0;z<st.size();z++) out.addSlice(new FloatProcessor(w,h));
+    for(int[] v: vol){ double[] data=new double[nx*ny*nz]; double max=0;
+      for(int z=0;z<nz;z++) for(int y=0;y<ny;y++) for(int x=0;x<nx;x++) max=Math.max(max,data[(z*ny+y)*nx+x]=Math.max(0,st.getProcessor(v[mirror(z-oz,d)]).getf(mirror(x-ox,w),mirror(y-oy,h))-bg));
+      for(int i=0;i<data.length;i++) data[i]/=max;
+      double[] e=convolveRef(data,nx,ny,nz,p,pw,ph,pd,c,1);
+      for(int k=0;k<iterations;k++){ double[] r=convolveRef(e,nx,ny,nz,p,pw,ph,pd,c,1); for(int i=0;i<r.length;i++) r[i]=data[i]/Math.max(r[i],1e-6); r=convolveRef(r,nx,ny,nz,p,pw,ph,pd,c,-1);
+        double[] next=new double[r.length]; for(int z=0;z<nz;z++) for(int y=0;y<ny;y++) for(int x=0;x<nx;x++){ int i=(z*ny+y)*nx+x; double div=0;
+          if(lam>0) div=dirRef(e,x,y,z,nx,ny,nz,0)-dirRef(e,x-1,y,z,nx,ny,nz,0)+dirRef(e,x,y,z,nx,ny,nz,1)-dirRef(e,x,y-1,z,nx,ny,nz,1)+dirRef(e,x,y,z,nx,ny,nz,2)-dirRef(e,x,y,z-1,nx,ny,nz,2);
+          next[i]=Math.max(0,e[i]*r[i]/Math.max(0.1,1-lam*div)); } e=next; }
+      for(int z=0;z<d;z++) for(int y=0;y<h;y++) for(int x=0;x<w;x++) out.getProcessor(v[z]).setf(x,y,(float)(e[((z+oz)*ny+y+oy)*nx+x+ox]*max)); }
+    return out; }
+  static double dirRef(double[] e,int x,int y,int z,int nx,int ny,int nz,int axis){ x=Math.floorMod(x,nx); y=Math.floorMod(y,ny); z=Math.floorMod(z,nz); double v=e[(z*ny+y)*nx+x];
+    double[] g={e[(z*ny+y)*nx+(x+1)%nx]-v,e[(z*ny+(y+1)%ny)*nx+x]-v,e[((z+1)%nz*ny+y)*nx+x]-v}; return g[axis]/Math.sqrt(g[0]*g[0]+g[1]*g[1]+g[2]*g[2]+1e-12); }
+  static double[] convolveRef(double[] a,int nx,int ny,int nz,double[] p,int pw,int ph,int pd,int[] c,int sign){ double[] r=new double[a.length];
+    java.util.stream.IntStream.range(0,r.length).parallel().forEach(i->{ int x=i%nx,y=i/nx%ny,z=i/(nx*ny); double s=0; for(int k=0;k<p.length;k++){ int u=Math.floorMod(x-sign*(k%pw-c[0]),nx),v=Math.floorMod(y-sign*(k/pw%ph-c[1]),ny),t=Math.floorMod(z-sign*(k/(pw*ph)-c[2]),nz); s+=p[k]*a[(t*ny+v)*nx+u]; } r[i]=s; });
+    return r; }
+
   static void compare(String pass) throws Exception {
     System.out.println("\n=== " + pass);
     GPU g=GPU.get(); Random rnd=new Random(3); int S=512;
@@ -206,6 +229,13 @@ public class CompareWithImageJ {
       ImagePlus i1=new ImagePlus("a",st.duplicate()); GaussianBlur3D.blur(i1,1.5,1.5,2); ImageStack s2=st.duplicate(); g.gaussianBlur3D(s2,1.5,1.5,2); double d=0; for(int z=1;z<=D;z++) d=Math.max(d,diff(i1.getStack().getProcessor(z),s2.getProcessor(z))); sb.append("gauss3d="+String.format("%.3g",d)); if(d>(bd==32?0.01:1)) bad.add(bd+" gauss3d "+d);
       System.out.println(sb);
     }
+    // Richardson-Lucy deconvolution (a Java implementation with direct sums), a PSF which is not symmetric
+    for(int[] q: new int[][]{{31,27,1,5,7,1},{20,17,9,5,3,3}}) for(double lam: new double[]{0,0.01}){
+      ImageStack st=new ImageStack(q[0],q[1]), ps=new ImageStack(q[3],q[4]); int[][] vol=new int[3][q[2]];
+      for(int i=0;i<3*q[2];i++){ FloatProcessor f=new FloatProcessor(q[0],q[1]); for(int k=0;k<q[0]*q[1];k++) f.setf(k,20+rnd.nextInt(30)+(rnd.nextInt(40)==0?900:0)); st.addSlice(f); vol[i/q[2]][i%q[2]]=i+1; }
+      for(int i=0;i<q[5];i++){ FloatProcessor f=new FloatProcessor(q[3],q[4]); for(int k=0;k<q[3]*q[4];k++) f.setf(k,rnd.nextFloat()); if(i==q[5]/2) f.setf(q[3]/2+1,q[4]/2,5f); ps.addSlice(f); }
+      ImageStack c=deconvolveRef(st,vol,ps,new int[]{q[3]/2+1,q[4]/2,q[5]/2},6,lam,10), gs=g.deconvolve(st,vol,ps,true,6,lam,10,null); double d=0; for(int z=1;z<=st.size();z++) d=Math.max(d,diff(c.getProcessor(z),gs.getProcessor(z)));
+      String nm="Deconvolution "+(q[2]>1?"3D":"2D")+" regularization "+lam; System.out.printf("%-40s%10.5f%n",nm,d); if(d>0.1) bad.add(nm+" "+d); }
     System.out.println(bad.isEmpty()?"ALL WITHIN TOLERANCE":"PROBLEMS:\n  "+String.join("\n  ",bad));
   }
 }

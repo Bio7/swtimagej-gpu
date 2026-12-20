@@ -89,6 +89,7 @@ records them, e.g. `run("GPU Median...", "radius=3");`.
 | Math | Add, Subtract, Multiply, Divide, Min, Max, Gamma, Log, Exp, Square, Square Root, Abs, Reciprocal, Invert, Formula | Process > Math (the rules of each type, e.g. 8-bit log scaled to 0 - 255) |
 | Analysis | Find Maxima: all outputs (single points, maxima within tolerance, segmented, point selection, list, count), strict, exclude edge maxima, light background, above lower threshold; the same maxima in the same order as ImageJ. Segmented: the watershed of ImageJ | Process > Find Maxima |
 | FFT | Bandpass Filter: all options (stripes, autoscale, saturate, display filter, stacks) | Process > FFT > Bandpass Filter |
+| Deconvolution | Richardson-Lucy Deconvolution (2D slice by slice or 3D, each channel and frame; a measured or computed PSF), PSF (computes the one of a widefield or confocal microscope) | Not in ImageJ (see below) |
 | Stacks | Z Project (average, max, min, sum, standard deviation, median), Gaussian Blur 3D, Mean 3D, Minimum 3D, Maximum 3D, Median 3D, Variance 3D | Image > Stacks > Z Project, Process > Filters > 3D filters |
 | | Convolve 3D (a kernel of slices separated by empty lines), Open 3D, Close 3D, Top Hat 3D (ellipsoids of Minimum/Maximum 3D) | Not in ImageJ |
 | | Image Calculator (Add, Subtract, Multiply, Divide, AND, OR, XOR, Min, Max, Average, Difference, Copy; 32-bit result) | Process > Image Calculator |
@@ -99,6 +100,27 @@ records them, e.g. `run("GPU Median...", "radius=3");`.
 
 Exceptions: RGB stacks are projected only with max, min and median (ImageJ scales the other
 projections of RGB); Formula uses OpenCL C (`v` the value; `x`, `y`, `width`, `height`).
+
+### Deconvolution
+
+`GPU Richardson-Lucy Deconvolution...` removes the blur of the microscope. It needs the point spread function (PSF),
+the image of a point: an open image (measured with small beads, its background subtracted, with the pixel size and
+the z step of the image), the result of `GPU PSF...`, or a Gaussian. For a stack a PSF with slices deconvolves the
+volume, for single images (or with 3D off) its middle slice is used.
+
+* **Iterations**: 10 - 50; more of them sharpen more, but also increase the noise.
+* **Regularization** (total variation, Dey et al. 2006): keeps the noise low, e.g. 0.002; 0: none.
+* **Background**: the offset of the camera, subtracted before. With an offset which is too low the result stays blurred.
+* The pixels around the image are its mirrored pixels. Within about the size of the PSF from the edges the result
+  depends on this assumption. Images which are too large for the GPU are cut into overlapping tiles.
+
+The method keeps the sum of the intensities and has no negative values. `GPU PSF...` calculates with the scalar theory
+for an objective without aberrations: for measurements of small structures a measured PSF is better.
+
+```
+run("GPU PSF...", "type=Confocal numerical=1.4 refractive=1.515 emission=520 excitation=488 pixel=65 z_step=200 size=65 slices=33");
+run("GPU Richardson-Lucy Deconvolution...", "psf=PSF iterations=20 regularization=0.002 background=100 centre 3d");
+```
 
 ## The API (package `ijgpu`)
 
@@ -121,6 +143,7 @@ gpu.calculate(ip1, ip2, "difference");                // GPU.CALCULATOR: ip1 = i
 ImageProcessor max = gpu.zProject(stack, "max");      // GPU.PROJECTIONS: avg, max, min, sum, sd, median
 ImageStack median = gpu.filter3D(stack, "median", 2, 2, 1);   // GPU.FILTERS_3D: mean, min, max, var, median
 gpu.gaussianBlur3D(stack, 2, 2, 1);
+ImageStack sharp = gpu.deconvolve(stack, psf, 20);    // Richardson-Lucy, 20 iterations, 32-bit
 ```
 
 Also `convolve`, `smooth`, `sharpen`, `findEdges`, `mean`, `minimum`, `maximum`, `variance`,
@@ -219,6 +242,9 @@ GPU Benchmark shows the speed and the largest difference to ImageJ.
 | Bilateral sigma 2 / 5 (4096 x 4096 float) | | 60 / 211 ms |
 | Anisotropic diffusion, 50 iterations (4096 x 4096 float) | | 97 ms |
 | Convolve 3D 7 x 7 x 7 (512 x 512 x 64, 16-bit) | | 78 ms |
+| Deconvolution, 20 iterations (2048 x 2048, PSF 31 x 31) | | 0.31 s |
+| Deconvolution, 20 iterations (512 x 512 x 64, PSF 17 x 17 x 17) | | 2.5 s |
+| Deconvolution, 20 iterations (2048 x 2048 x 100, PSF 33 x 33 x 33) | | 46 s |
 
 Find Maxima: the GPU removes most candidates (the maxima which are not prominent enough); the
 CPU checks the rest as ImageJ does. With few maxima on large noise-free images the gain is

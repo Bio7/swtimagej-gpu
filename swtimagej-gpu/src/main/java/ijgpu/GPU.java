@@ -1472,6 +1472,54 @@ public class GPU {
 		void run(GPUBuffer in, GPUBuffer out, int z0, int z1, int zs);
 	}
 
+	/**
+	 * Richardson-Lucy deconvolution with the PSF (a stack; a single slice, or the middle one of a
+	 * stack, for 2D) of each volume of a stack.
+	 *
+	 * @param volumes
+	 *            the slices (1 ...) of each volume; volumes of one slice: 2D
+	 * @param centre
+	 *            the PSF is centred at its maximum (otherwise at the middle pixel)
+	 * @param regularization
+	 *            the factor of the total variation, against noise: 0 (none), e.g. 0.002
+	 * @param background
+	 *            subtracted before (the offset of the camera)
+	 * @param progress
+	 *            gets 0 - 1 and returns false to cancel, or null
+	 * @return a new 32-bit stack, or null if cancelled
+	 */
+	public ImageStack deconvolve(ImageStack stack, int[][] volumes, ImageStack psf, boolean centre, int iterations, double regularization,
+			double background, java.util.function.DoublePredicate progress) {
+
+		int w = psf.getWidth(), h = psf.getHeight(), d = volumes[0].length > 1 ? psf.size() : 1, first = d == psf.size() ? 1 : psf.size() / 2 + 1;
+		float[] v = new float[Math.multiplyExact(Math.multiplyExact(w, h), d)];
+		int max = 0;
+		for(int z = 0; z < d; z++) {
+			ImageProcessor ip = psf.getProcessor(first + z);
+			for(int i = 0; i < w * h; i++) {
+				v[z * w * h + i] = ip.getf(i);
+				if(v[z * w * h + i] > v[max])
+					max = z * w * h + i;
+			}
+		}
+		int[] c = centre ? new int[] {max % w, max / w % h, max / (w * h)} : new int[] {w / 2, h / 2, d / 2};
+		return new Deconvolution(this).run(stack, volumes, v, new int[] {w, h, d}, c, iterations, regularization, background,
+				maxStackBuffer > 0 ? maxStackBuffer : Long.MAX_VALUE, progress);
+	}
+
+	/**
+	 * Richardson-Lucy deconvolution of a stack as one volume (a PSF with several slices) or slice by
+	 * slice (a PSF with one slice), without regularization.
+	 */
+	public ImageStack deconvolve(ImageStack stack, ImageStack psf, int iterations) {
+
+		boolean volume = psf.size() > 1 && stack.size() > 1;
+		int[][] v = new int[volume ? 1 : stack.size()][volume ? stack.size() : 1];
+		for(int i = 0; i < stack.size(); i++)
+			v[volume ? 0 : i][volume ? i : 0] = i + 1;
+		return deconvolve(stack, v, psf, true, iterations, 0, 0, null);
+	}
+
 	/* The most bytes of one stack buffer: the limit of the device (two buffers in at most half of the memory) */
 	private long stackBuffer() {
 
